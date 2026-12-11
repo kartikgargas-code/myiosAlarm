@@ -376,8 +376,7 @@ struct AlarmEditorView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
             }
-            Toggle("Snooze banner", isOn: $snoozeChoiceBannerEnabled)
-                .toggleStyle(ThemedToggleStyle(colors: ThemeManager.shared.colors))
+            trailingToggle("Snooze banner", isOn: $snoozeChoiceBannerEnabled, colors: ThemeManager.shared.colors)
         }
     }
     
