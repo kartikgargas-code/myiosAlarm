@@ -297,6 +297,7 @@ struct AppearanceView: View {
                     .id(editingThemeID)
             }
         }
+        .edgeSwipeToClose()
     }
 
     private func themePreview(_ colors: ThemeColors) -> some View {
@@ -391,6 +392,7 @@ struct CustomColorPickerView: View {
                 )
             }
         }
+        .edgeSwipeToClose()
     }
 
     private func bindingForRole(_ role: ColorRole) -> Binding<Color> {
@@ -447,18 +449,26 @@ struct PreviewSecondsView: View {
 struct UserThemeEditorView: View {
     @Environment(\.dismiss) private var dismiss
     let editingTheme: UserTheme?
+    private let initialName: String
+    private let initialColors: CustomThemeColors
 
     @State private var name: String
     @State private var colors: CustomThemeColors
+    @State private var showingDiscardConfirmation = false
 
     init(editingTheme: UserTheme?) {
         self.editingTheme = editingTheme
         if let editingTheme {
+            self.initialName = editingTheme.name
+            self.initialColors = editingTheme.colors
             self._name = State(initialValue: editingTheme.name)
             self._colors = State(initialValue: editingTheme.colors)
         } else {
+            let initial = ThemeManager.shared.customThemeColors
+            self.initialName = ""
+            self.initialColors = initial
             self._name = State(initialValue: "")
-            self._colors = State(initialValue: ThemeManager.shared.customThemeColors)
+            self._colors = State(initialValue: initial)
         }
     }
 
@@ -495,7 +505,7 @@ struct UserThemeEditorView: View {
             .safeAreaInset(edge: .bottom) {
                 BottomActionsBar(
                     leadingActions: [
-                        .icon("Cancel", systemImage: "xmark") { dismiss() }
+                        .icon("Cancel", systemImage: "xmark") { requestClose() }
                     ],
                     trailingActions: [
                         .icon("Save", systemImage: "checkmark", isEnabled: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
@@ -509,6 +519,20 @@ struct UserThemeEditorView: View {
                     ]
                 )
             }
+        }
+        .confirmationDialog("Discard theme changes?", isPresented: $showingDiscardConfirmation, titleVisibility: .visible) {
+            Button("Keep Editing", role: .cancel) { }
+            Button("Discard Changes", role: .destructive) { dismiss() }
+        }
+        .edgeSwipeToClose(perform: requestClose)
+    }
+
+    private func requestClose() {
+        let colorsChanged = (try? JSONEncoder().encode(colors)) != (try? JSONEncoder().encode(initialColors))
+        if name != initialName || colorsChanged {
+            showingDiscardConfirmation = true
+        } else {
+            dismiss()
         }
     }
 

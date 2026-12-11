@@ -91,6 +91,7 @@ struct AboutView: View {
                 )
             }
         }
+        .edgeSwipeToClose()
     }
 
     private func sectionCard(

@@ -139,6 +139,7 @@ struct NextOccurrenceControlsView: View {
                 }
             }
         }
+        .edgeSwipeToClose()
     }
 
     private func adjustmentDescription(_ occurrence: AlarmOccurrence) -> String {

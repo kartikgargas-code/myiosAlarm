@@ -4,6 +4,7 @@ import AlarmClockShared
 
 struct SoundPickerView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var showingDiscardConfirmation = false
     @EnvironmentObject private var soundsUIState: SoundsUIState
     @Binding var selectedSound: AlarmSound
     let alarms: [AlarmRecord]
@@ -311,10 +312,7 @@ struct SoundPickerView: View {
     private var bottomBar: some View {
         BottomActionsBar(
             leadingActions: [
-                .icon("Cancel", systemImage: "xmark") {
-                    selectedSound = initialSelection
-                    dismiss()
-                }
+                .icon("Cancel", systemImage: "xmark") { requestCancelSelection() }
             ],
             trailingActions: [
                 .icon("Save", systemImage: "checkmark") { dismiss() }
@@ -380,9 +378,27 @@ struct SoundPickerView: View {
         .sheet(item: $showingPlaylistEditor) { playlist in
             PlaylistEditorView(playlist: playlist, alarms: alarms, coordinator: coordinator)
         }
+        .confirmationDialog("Discard sound choice?", isPresented: $showingDiscardConfirmation, titleVisibility: .visible) {
+            Button("Keep Editing", role: .cancel) { }
+            Button("Discard Changes", role: .destructive) { cancelSelection() }
+        }
         .onDisappear {
             preview.stop()
         }
+        .edgeSwipeToClose(perform: requestCancelSelection)
+    }
+
+    private func requestCancelSelection() {
+        if selectedSound != initialSelection {
+            showingDiscardConfirmation = true
+        } else {
+            cancelSelection()
+        }
+    }
+
+    private func cancelSelection() {
+        selectedSound = initialSelection
+        dismiss()
     }
 
     
@@ -574,6 +590,7 @@ struct SoundPickerView: View {
 
 struct PlaylistCreatorView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var showingDiscardConfirmation = false
     let onSave: (String, [UUID]) -> Void
 
     @State private var playlistName = ""
@@ -621,7 +638,7 @@ struct PlaylistCreatorView: View {
             .safeAreaInset(edge: .bottom) {
                 BottomActionsBar(
                     leadingActions: [
-                        .icon("Cancel", systemImage: "xmark") { dismiss() }
+                        .icon("Cancel", systemImage: "xmark") { requestClose() }
                     ],
                     trailingActions: [
                         .icon("Save", systemImage: "checkmark") {
@@ -635,6 +652,19 @@ struct PlaylistCreatorView: View {
             }
         }
         .dynamicTypeSize(ThemeManager.shared.interfaceTextSize)
+        .confirmationDialog("Discard playlist changes?", isPresented: $showingDiscardConfirmation, titleVisibility: .visible) {
+            Button("Keep Editing", role: .cancel) { }
+            Button("Discard Changes", role: .destructive) { dismiss() }
+        }
+        .edgeSwipeToClose(perform: requestClose)
+    }
+
+    private func requestClose() {
+        if !playlistName.isEmpty || !selectedSoundIDs.isEmpty {
+            showingDiscardConfirmation = true
+        } else {
+            dismiss()
+        }
     }
 }
 
@@ -654,6 +684,7 @@ struct PlaylistEditorView: View {
     @State private var isEditingName = false
     @FocusState private var isPlaylistNameFocused: Bool
     @State private var showingDeleteConfirmation = false
+    @State private var showingDiscardConfirmation = false
     
     // For adding songs
     @State private var showingDocumentPicker = false
@@ -1025,10 +1056,7 @@ struct PlaylistEditorView: View {
 
                     BottomActionsBar(
                         leadingActions: [
-                            .icon("Cancel", systemImage: "xmark") {
-                                selectedSoundIDs = initialSelectedSoundIDs
-                                dismiss()
-                            }
+                            .icon("Cancel", systemImage: "xmark") { requestCancelEditing() }
                         ],
                         trailingActions: [
                             .icon("Save", systemImage: "checkmark") {
@@ -1056,6 +1084,10 @@ struct PlaylistEditorView: View {
         } message: {
             Text("Removes this playlist. Its songs and any alarms that use it stay unchanged.")
         }
+        .alert("Discard playlist changes?", isPresented: $showingDiscardConfirmation) {
+            Button("Keep Editing", role: .cancel) { }
+            Button("Discard Changes", role: .destructive) { cancelEditing() }
+        }
         .dynamicTypeSize(ThemeManager.shared.interfaceTextSize)
         // Exactly ONE fileImporter in this view, on the OUTERMOST view. It is
         // driven by pickerMode (files or folder) plus one isPresented bool.
@@ -1066,6 +1098,23 @@ struct PlaylistEditorView: View {
         ) { result in
             handlePickedFiles(result)
         }
+        .edgeSwipeToClose(perform: requestCancelEditing)
+    }
+
+    private func requestCancelEditing() {
+        if selectedSoundIDs != initialSelectedSoundIDs ||
+            sortOption != initialPlaylist.sortOption ||
+            playOrder != initialPlaylist.playOrder ||
+            trimmedPlaylistName != initialPlaylist.name {
+            showingDiscardConfirmation = true
+        } else {
+            cancelEditing()
+        }
+    }
+
+    private func cancelEditing() {
+        selectedSoundIDs = initialSelectedSoundIDs
+        dismiss()
     }
 }
 
@@ -1155,6 +1204,7 @@ struct MySoundsPickerView: View {
             .dynamicTypeSize(ThemeManager.shared.interfaceTextSize)
             .onDisappear { preview.stop() }
         }
+        .edgeSwipeToClose()
     }
 }
 

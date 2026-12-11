@@ -95,6 +95,7 @@ struct HistoryView: View {
                 Text("Delete this song?")
             }
         }
+        .edgeSwipeToClose()
     }
     
     private var emptyState: some View {

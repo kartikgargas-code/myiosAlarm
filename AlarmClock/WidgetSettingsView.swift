@@ -110,6 +110,7 @@ struct WidgetSettingsView: View {
                 )
             }
         }
+        .edgeSwipeToClose()
     }
 }
 

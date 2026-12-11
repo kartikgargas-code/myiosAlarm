@@ -370,6 +370,7 @@ struct SettingsView: View {
                 })
             }
         }
+        .edgeSwipeToClose()
     }
     
     private func refreshMemory() {
@@ -435,6 +436,7 @@ struct ExportBackupSheet: View {
         }
         .dynamicTypeSize(ThemeManager.shared.interfaceTextSize)
         .presentationDetents([.medium])
+        .edgeSwipeToClose(perform: onCancel)
     }
 }
 

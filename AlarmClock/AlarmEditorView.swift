@@ -29,10 +29,12 @@ struct AlarmEditorView: View {
     @State private var showingSoundPicker = false
     @State private var isSaving = false
     @State private var showingEmptyPlaylistAlert = false
+    @State private var showingDiscardConfirmation = false
     @State private var draftID = UUID()
     // Capture the alarm ID at init so a nil existingAlarm at save time
     // can never silently create a second alarm.
     private let alarmID: UUID
+    private let initialSelectedTime: Date
     
     // Simplified test alarm state
     private enum TestAlarmState: Equatable {
@@ -59,6 +61,7 @@ struct AlarmEditorView: View {
         let nowComponents = calendar.dateComponents([.hour, .minute], from: now)
         let time = existingAlarm?.time ?? AlarmTime(hour: nowComponents.hour ?? 7, minute: nowComponents.minute ?? 0)
         let selectedTime = calendar.date(bySettingHour: time.hour, minute: time.minute, second: time.second, of: now) ?? now
+        self.initialSelectedTime = selectedTime
         _label = State(initialValue: existingAlarm?.label ?? "")
         _selectedTime = State(initialValue: selectedTime)
         _repeatRule = State(initialValue: existingAlarm?.repeatRule ?? .daily)
@@ -97,7 +100,7 @@ struct AlarmEditorView: View {
             .safeAreaInset(edge: .bottom) {
                 BottomActionsBar(
                     leadingActions: [
-                        .icon("Cancel", systemImage: "xmark") { dismiss() }
+                        .icon("Cancel", systemImage: "xmark") { requestClose() }
                     ],
                     trailingActions: [
                         .icon("Save", systemImage: "checkmark", isEnabled: !(isSaving || (repeatSelection.wrappedValue == .custom && customDays.isEmpty))) { saveAlarm() }
@@ -115,6 +118,10 @@ struct AlarmEditorView: View {
         } message: {
             Text("Pick at least one song, or choose a different sound, before saving.")
         }
+        .confirmationDialog("Discard alarm changes?", isPresented: $showingDiscardConfirmation, titleVisibility: .visible) {
+            Button("Keep Editing", role: .cancel) { }
+            Button("Discard Changes", role: .destructive) { dismiss() }
+        }
         .onChange(of: selectedLoudness) { _, newValue in
             // Start preview when loudness changes via wheel picker
             startLoudnessPreview()
@@ -123,6 +130,41 @@ struct AlarmEditorView: View {
             testAlarmTask?.cancel()
             stopLoudnessPreview()
         }
+        .edgeSwipeToClose(perform: requestClose)
+    }
+
+    private func requestClose() {
+        guard !isSaving else { return }
+        if hasUnsavedChanges {
+            showingDiscardConfirmation = true
+        } else {
+            dismiss()
+        }
+    }
+
+    private var hasUnsavedChanges: Bool {
+        let original = existingAlarm
+        let initialDays: Set<Int>
+        if case .custom(let days) = original?.repeatRule {
+            initialDays = days
+        } else {
+            initialDays = []
+        }
+        if label != (original?.label ?? "") || selectedTime != initialSelectedTime ||
+            repeatRule != (original?.repeatRule ?? .daily) || customDays != initialDays {
+            return true
+        }
+        if selectedSound != (original?.sound ?? .systemDefault) ||
+            selectedLoudness != (original?.loudness ?? .defaultValue) ||
+            snoozeDurationMinutes != (original?.snoozeDurationMinutes ?? 10) ||
+            snoozeChoiceBannerEnabled != (original?.snoozeChoiceBannerEnabled ?? true) {
+            return true
+        }
+        return vibrate != (original?.vibrate ?? true) ||
+            fadeInEnabled != (original?.fadeInEnabled ?? false) ||
+            fadeInSeconds != (original?.fadeInSeconds ?? 10) ||
+            silenceAfterMinutes != original?.silenceAfterMinutes ||
+            loopSound != (original?.loopSound ?? true)
     }
     @ViewBuilder
     private var scheduleFields: some View {
@@ -837,5 +879,28 @@ struct LoopingCustomTimePicker: View {
                 .datePickerStyle(.compact)
             TimePickerWithSeconds(selection: $selection, showsSeconds: false)
         }
+    }
+}
+
+private struct EdgeSwipeCloseModifier: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    let close: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 25, coordinateSpace: .global)
+                .onEnded { gesture in
+                    guard gesture.startLocation.x <= 32,
+                          gesture.translation.width >= 80,
+                          abs(gesture.translation.height) < gesture.translation.width * 0.6 else { return }
+                    if let close { close() } else { dismiss() }
+                }
+        )
+    }
+}
+
+extension View {
+    func edgeSwipeToClose(perform close: (() -> Void)? = nil) -> some View {
+        modifier(EdgeSwipeCloseModifier(close: close))
     }
 }

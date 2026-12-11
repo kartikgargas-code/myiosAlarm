@@ -127,6 +127,7 @@ struct DiagnosticsView: View {
             loadCacheStats()
         }
         .dynamicTypeSize(ThemeManager.shared.interfaceTextSize)
+        .edgeSwipeToClose()
     }
     
     // MARK: - Section 0: Build Fingerprint

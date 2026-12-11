@@ -891,6 +891,7 @@ struct SoundsView: View {
         .onDisappear {
             preview.stop()
         }
+        .edgeSwipeToClose()
     }
 
     // Kept small: the compiler type-checks each computed view on its own.

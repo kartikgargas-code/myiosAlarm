@@ -48,6 +48,7 @@ struct NextAlarmControlView: View {
                 }
             }
         }
+        .edgeSwipeToClose()
     }
     
     private func nextAlarmContent(_ snapshot: NextAlarmSnapshot) -> some View {

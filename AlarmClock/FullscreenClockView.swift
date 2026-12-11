@@ -133,6 +133,7 @@ struct FullscreenClockView: View {
             }
             controlsVisible = Date().timeIntervalSince(lastTouch) < hideAfter
         }
+        .edgeSwipeToClose()
     }
 
 
@@ -409,6 +410,7 @@ private struct ClockSettingsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .edgeSwipeToClose()
     }
 
 
