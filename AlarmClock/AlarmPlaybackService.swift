@@ -611,6 +611,10 @@ final class AlarmPlaybackService: NSObject {
         let key = "\(alarm.id.uuidString)|\(occurrence.occurrenceKey)"
         guard snoozeChoiceNotifiedKey != key else { return }
         snoozeChoiceNotifiedKey = key
+        guard alarm.snoozeChoiceBannerEnabled else {
+            SmartWakeDebugLog.log("SNOOZE CHOICE skipped id=\(alarm.id.uuidString) reason=alarm-setting-off")
+            return
+        }
 
         let identifier = AlarmNotificationIDs.snoozeChoice(
             alarmID: alarm.id,

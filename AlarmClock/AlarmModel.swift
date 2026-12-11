@@ -433,6 +433,7 @@ public struct AlarmRecord: Codable, Identifiable, Equatable {
     public var sound: AlarmSound
     public var loudness: AlarmLoudness
     public var snoozeDurationMinutes: Int?
+    public var snoozeChoiceBannerEnabled: Bool = true
     
     // TASK 2: Alarm behaviour options (backward-compatible defaults)
     public var vibrate: Bool = true
@@ -453,6 +454,7 @@ public struct AlarmRecord: Codable, Identifiable, Equatable {
         sound: AlarmSound = .systemDefault,
         loudness: AlarmLoudness = .defaultValue,
         snoozeDurationMinutes: Int? = 10,
+        snoozeChoiceBannerEnabled: Bool = true,
         vibrate: Bool = true,
         fadeInEnabled: Bool = false,
         fadeInSeconds: Int = 10,
@@ -470,6 +472,7 @@ public struct AlarmRecord: Codable, Identifiable, Equatable {
         self.sound = sound
         self.loudness = loudness
         self.snoozeDurationMinutes = snoozeDurationMinutes
+        self.snoozeChoiceBannerEnabled = snoozeChoiceBannerEnabled
         self.vibrate = vibrate
         self.fadeInEnabled = fadeInEnabled
         self.fadeInSeconds = fadeInSeconds
@@ -478,7 +481,7 @@ public struct AlarmRecord: Codable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, time, repeatRule, oneTimeDate, isEnabled, adjustmentStepMinutes, overrides, sound, loudness, snoozeDurationMinutes, vibrate, fadeInEnabled, fadeInSeconds, silenceAfterMinutes, loopSound
+        case id, label, time, repeatRule, oneTimeDate, isEnabled, adjustmentStepMinutes, overrides, sound, loudness, snoozeDurationMinutes, snoozeChoiceBannerEnabled, vibrate, fadeInEnabled, fadeInSeconds, silenceAfterMinutes, loopSound
     }
 
     public init(from decoder: Decoder) throws {
@@ -494,6 +497,7 @@ public struct AlarmRecord: Codable, Identifiable, Equatable {
         sound = try container.decode(AlarmSound.self, forKey: .sound)
         loudness = try container.decode(AlarmLoudness.self, forKey: .loudness)
         snoozeDurationMinutes = try container.decodeIfPresent(Int.self, forKey: .snoozeDurationMinutes) ?? 10
+        snoozeChoiceBannerEnabled = try container.decodeIfPresent(Bool.self, forKey: .snoozeChoiceBannerEnabled) ?? true
         vibrate = try container.decodeIfPresent(Bool.self, forKey: .vibrate) ?? true
         fadeInEnabled = try container.decodeIfPresent(Bool.self, forKey: .fadeInEnabled) ?? false
         fadeInSeconds = try container.decodeIfPresent(Int.self, forKey: .fadeInSeconds) ?? 10

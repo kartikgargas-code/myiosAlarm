@@ -18,6 +18,7 @@ struct AlarmEditorView: View {
     @State private var selectedSound: AlarmSound
     @State private var selectedLoudness: AlarmLoudness
     @State private var snoozeDurationMinutes: Int
+    @State private var snoozeChoiceBannerEnabled: Bool
     // TASK 3: Alarm behaviour options
     @State private var vibrate: Bool = true
     @State private var fadeInEnabled: Bool = false
@@ -68,6 +69,7 @@ struct AlarmEditorView: View {
         _selectedSound = State(initialValue: existingAlarm?.sound ?? .systemDefault)
         _selectedLoudness = State(initialValue: existingAlarm?.loudness ?? .defaultValue)
         _snoozeDurationMinutes = State(initialValue: existingAlarm?.snoozeDurationMinutes ?? 10)
+        _snoozeChoiceBannerEnabled = State(initialValue: existingAlarm?.snoozeChoiceBannerEnabled ?? true)
         // TASK 3: Initialize alarm behaviour options from existingAlarm
         _vibrate = State(initialValue: existingAlarm?.vibrate ?? true)
         _fadeInEnabled = State(initialValue: existingAlarm?.fadeInEnabled ?? false)
@@ -332,6 +334,11 @@ struct AlarmEditorView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
             }
+            Toggle("Snooze choices banner", isOn: $snoozeChoiceBannerEnabled)
+                .toggleStyle(ThemedToggleStyle(colors: ThemeManager.shared.colors))
+            Text("Show the Snooze 5 / 10 / 15 notice when this alarm rings")
+                .font(.caption)
+                .foregroundStyle(ThemeManager.shared.colors.secondaryText)
         }
     }
     
@@ -488,6 +495,7 @@ struct AlarmEditorView: View {
             sound: selectedSound,
             loudness: selectedLoudness,
             snoozeDurationMinutes: snoozeDurationMinutes,
+            snoozeChoiceBannerEnabled: snoozeChoiceBannerEnabled,
             vibrate: vibrate,
             fadeInEnabled: fadeInEnabled,
             fadeInSeconds: fadeInSeconds,

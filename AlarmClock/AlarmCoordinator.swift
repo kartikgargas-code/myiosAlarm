@@ -246,6 +246,7 @@ final class AlarmCoordinator {
             sound: original.sound,
             loudness: original.loudness,
             snoozeDurationMinutes: original.snoozeDurationMinutes,
+            snoozeChoiceBannerEnabled: original.snoozeChoiceBannerEnabled,
             vibrate: original.vibrate,
             fadeInEnabled: original.fadeInEnabled,
             fadeInSeconds: original.fadeInSeconds,
