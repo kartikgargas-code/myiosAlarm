@@ -104,14 +104,13 @@ struct NextAlarmControlView: View {
                 
                 // Custom Time
                 VStack(alignment: .leading, spacing: 8) {
-                    DatePicker("Custom Time", selection: $customDate, in: Date.now...)
-                        .datePickerStyle(.compact)
+                    LoopingCustomTimePicker(selection: $customDate)
                     
                     Button("Apply Custom Time") {
                         Task { await setCustomTime(customDate) }
                     }
                     .buttonStyle(.bordered)
-                    .disabled(!snapshot.isEnabled)
+                    .disabled(!snapshot.isEnabled || customDate <= Date.now)
                 }
                 
                 // Skip Next / Undo Skip

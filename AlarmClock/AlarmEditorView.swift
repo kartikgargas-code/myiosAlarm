@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import AlarmClockShared
 
@@ -139,7 +140,6 @@ struct AlarmEditorView: View {
             Text("Custom").tag(RepeatSelection.custom)
         }
         if repeatSelection.wrappedValue == .never {
-            DatePicker("Time", selection: $selectedTime, displayedComponents: .hourAndMinute)
             if let next = AlarmScheduleCalculator().nextOneTimeDate(at: draftTime, after: .now) {
                 LabeledContent("Date", value: next.formatted(date: .abbreviated, time: .omitted))
             }
@@ -664,13 +664,14 @@ struct RandomModeNextSongView: View {
 /// Custom time picker with hour, minute, second, and AM/PM wheels
 struct TimePickerWithSeconds: View {
     @Binding var selection: Date
+    var showsSeconds = true
     private let calendar = Calendar.autoupdatingCurrent
     
     var body: some View {
         HStack(spacing: 0) {
             hourPicker
             minutePicker
-            secondPicker
+            if showsSeconds { secondPicker }
             amPmPicker
         }
         .frame(height: 150)
@@ -688,12 +689,7 @@ struct TimePickerWithSeconds: View {
     }
     
     private var minutePicker: some View {
-        Picker("Minute", selection: minuteBinding) {
-            ForEach(0..<60) { minute in
-                Text(String(format: "%02d", minute)).tag(minute)
-            }
-        }
-        .pickerStyle(.wheel)
+        LoopingMinutePicker(selection: minuteBinding)
         .frame(maxWidth: .infinity)
         .clipped()
     }
@@ -727,7 +723,7 @@ struct TimePickerWithSeconds: View {
                 return hour24 == 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24)
             },
             set: { newHour12 in
-                var components = calendar.dateComponents([.hour, .minute, .second], from: selection)
+                var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: selection)
                 let isPM = calendar.component(.hour, from: selection) >= 12
                 let hour24 = (isPM ? 12 : 0) + (newHour12 % 12)
                 components.hour = hour24
@@ -742,7 +738,7 @@ struct TimePickerWithSeconds: View {
         Binding(
             get: { calendar.component(.minute, from: selection) },
             set: { newMinute in
-                var components = calendar.dateComponents([.hour, .minute, .second], from: selection)
+                var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: selection)
                 components.minute = newMinute
                 if let newDate = calendar.date(from: components) {
                     selection = newDate
@@ -755,7 +751,7 @@ struct TimePickerWithSeconds: View {
         Binding(
             get: { calendar.component(.second, from: selection) },
             set: { newSecond in
-                var components = calendar.dateComponents([.hour, .minute, .second], from: selection)
+                var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: selection)
                 components.second = newSecond
                 if let newDate = calendar.date(from: components) {
                     selection = newDate
@@ -768,7 +764,7 @@ struct TimePickerWithSeconds: View {
         Binding(
             get: { calendar.component(.hour, from: selection) >= 12 },
             set: { newIsPM in
-                var components = calendar.dateComponents([.hour, .minute, .second], from: selection)
+                var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: selection)
                 let currentHour24 = components.hour ?? 0
                 let currentIsPM = currentHour24 >= 12
                 if newIsPM != currentIsPM {
@@ -780,5 +776,66 @@ struct TimePickerWithSeconds: View {
                 }
             }
         )
+    }
+}
+
+/// A minute wheel with enough repeated rows to scroll continuously in either direction.
+struct LoopingMinutePicker: UIViewRepresentable {
+    @Binding var selection: Int
+
+    private static let rowCount = 60_000
+    private static let middleRow = rowCount / 2
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIPickerView {
+        let picker = UIPickerView()
+        picker.dataSource = context.coordinator
+        picker.delegate = context.coordinator
+        picker.selectRow(Self.middleRow + selection, inComponent: 0, animated: false)
+        return picker
+    }
+
+    func updateUIView(_ picker: UIPickerView, context: Context) {
+        context.coordinator.parent = self
+        let current = picker.selectedRow(inComponent: 0)
+        if current % 60 != selection {
+            picker.selectRow(current - current % 60 + selection, inComponent: 0, animated: false)
+        }
+    }
+
+    final class Coordinator: NSObject, UIPickerViewDataSource, UIPickerViewDelegate {
+        var parent: LoopingMinutePicker
+
+        init(_ parent: LoopingMinutePicker) { self.parent = parent }
+
+        func numberOfComponents(in pickerView: UIPickerView) -> Int { 1 }
+        func pickerView(_ pickerView: UIPickerView, numberOfRowsInComponent component: Int) -> Int {
+            LoopingMinutePicker.rowCount
+        }
+        func pickerView(_ pickerView: UIPickerView, attributedTitleForRow row: Int, forComponent component: Int) -> NSAttributedString? {
+            NSAttributedString(
+                string: String(format: "%02d", row % 60),
+                attributes: [.foregroundColor: UIColor.label, .font: UIFont.systemFont(ofSize: 22)]
+            )
+        }
+        func pickerView(_ pickerView: UIPickerView, didSelectRow row: Int, inComponent component: Int) {
+            parent.selection = row % 60
+            if row < 600 || row >= LoopingMinutePicker.rowCount - 600 {
+                pickerView.selectRow(LoopingMinutePicker.middleRow + row % 60, inComponent: 0, animated: false)
+            }
+        }
+    }
+}
+
+struct LoopingCustomTimePicker: View {
+    @Binding var selection: Date
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            DatePicker("Date", selection: $selection, in: Calendar.autoupdatingCurrent.startOfDay(for: .now)..., displayedComponents: .date)
+                .datePickerStyle(.compact)
+            TimePickerWithSeconds(selection: $selection, showsSeconds: false)
+        }
     }
 }

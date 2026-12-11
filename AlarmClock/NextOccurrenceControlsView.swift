@@ -81,11 +81,12 @@ struct NextOccurrenceControlsView: View {
                             .buttonStyle(.bordered)
                         }
 
-                        DatePicker("Custom Time", selection: $customDate, in: Date.now...)
+                        LoopingCustomTimePicker(selection: $customDate)
                         Button("Apply Custom Time") {
                             Task { await coordinator.setNextTime(id: alarm.id, date: customDate) }
                         }
                         .buttonStyle(.bordered)
+                        .disabled(customDate <= Date.now)
 
                         if let skipped = skippedOccurrence {
                             Section("Skipped Occurrence") {
