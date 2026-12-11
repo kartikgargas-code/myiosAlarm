@@ -376,22 +376,17 @@ struct AlarmEditorView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
             }
-            Toggle("Snooze choices banner", isOn: $snoozeChoiceBannerEnabled)
+            Toggle("Snooze banner", isOn: $snoozeChoiceBannerEnabled)
                 .toggleStyle(ThemedToggleStyle(colors: ThemeManager.shared.colors))
-            Text("Show the Snooze 5 / 10 / 15 notice when this alarm rings")
-                .font(.caption)
-                .foregroundStyle(ThemeManager.shared.colors.secondaryText)
         }
     }
     
     private var alarmBehaviourSection: some View {
         let colors = ThemeManager.shared.colors
         return Section("Alarm Behaviour") {
-            Toggle("Vibrate", isOn: $vibrate)
-                .toggleStyle(ThemedToggleStyle(colors: colors))
+            trailingToggle("Vibrate", isOn: $vibrate, colors: colors)
             
-            Toggle("Fade In", isOn: $fadeInEnabled)
-                .toggleStyle(ThemedToggleStyle(colors: colors))
+            trailingToggle("Fade In", isOn: $fadeInEnabled, colors: colors)
             if fadeInEnabled {
                 Picker("Fade In Duration", selection: $fadeInSeconds) {
                     Text("5 s").tag(5)
@@ -417,7 +412,17 @@ struct AlarmEditorView: View {
             }
             .pickerStyle(.menu)
             
-            Toggle("Loop Sound", isOn: $loopSound)
+            trailingToggle("Loop Sound", isOn: $loopSound, colors: colors)
+        }
+    }
+
+    private func trailingToggle(_ title: String, isOn: Binding<Bool>, colors: ThemeColors) -> some View {
+        HStack {
+            Text(title)
+                .foregroundStyle(colors.primaryText)
+            Spacer(minLength: 8)
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
                 .toggleStyle(ThemedToggleStyle(colors: colors))
         }
     }
@@ -710,11 +715,14 @@ struct TimePickerWithSeconds: View {
     private let calendar = Calendar.autoupdatingCurrent
     
     var body: some View {
-        HStack(spacing: 0) {
-            hourPicker
-            minutePicker
-            if showsSeconds { secondPicker }
-            amPmPicker
+        GeometryReader { geometry in
+            let wheelWidth = geometry.size.width / CGFloat(showsSeconds ? 4 : 3)
+            HStack(spacing: 0) {
+                hourPicker.frame(width: wheelWidth, height: 150).clipped()
+                minutePicker.frame(width: wheelWidth, height: 150).clipped()
+                if showsSeconds { secondPicker.frame(width: wheelWidth, height: 150).clipped() }
+                amPmPicker.frame(width: wheelWidth, height: 150).clipped()
+            }
         }
         .frame(height: 150)
     }
@@ -726,14 +734,10 @@ struct TimePickerWithSeconds: View {
             }
         }
         .pickerStyle(.wheel)
-        .frame(maxWidth: .infinity)
-        .clipped()
     }
     
     private var minutePicker: some View {
         LoopingMinutePicker(selection: minuteBinding)
-        .frame(maxWidth: .infinity)
-        .clipped()
     }
     
     private var secondPicker: some View {
@@ -743,8 +747,6 @@ struct TimePickerWithSeconds: View {
             }
         }
         .pickerStyle(.wheel)
-        .frame(maxWidth: .infinity)
-        .clipped()
     }
     
     private var amPmPicker: some View {
@@ -753,8 +755,6 @@ struct TimePickerWithSeconds: View {
             Text("PM").tag(true)
         }
         .pickerStyle(.wheel)
-        .frame(maxWidth: .infinity)
-        .clipped()
     }
     
     // Convert 24-hour to 12-hour for display
@@ -844,6 +844,10 @@ struct LoopingMinutePicker: UIViewRepresentable {
         if current % 60 != selection {
             picker.selectRow(current - current % 60 + selection, inComponent: 0, animated: false)
         }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPickerView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 80, height: proposal.height ?? 150)
     }
 
     final class Coordinator: NSObject, UIPickerViewDataSource, UIPickerViewDelegate {
