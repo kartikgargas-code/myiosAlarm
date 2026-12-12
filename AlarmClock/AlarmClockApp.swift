@@ -56,6 +56,9 @@ struct AlarmClockApp: App {
 /// Handles orientation and any notification actions delivered by an earlier build.
 class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     @MainActor private static var clockLandscapeAllowed = false
+    private static let snoozeFiveTitle = "\u{1F7E2} 05 Mins \u{1F634}"
+    private static let snoozeTenTitle = "\u{1F7E1} 10 Mins \u{1F634}"
+    private static let snoozeFifteenTitle = "\u{1F7E0} 15 Mins \u{1F634}"
 
     func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
@@ -82,10 +85,15 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     /// background without unlocking and without opening the app. No custom dismiss
     /// action, so swiping the notice away is inert.
     private static func registerNotificationCategories() {
-        let choices = [5, 10, 15].map { minutes in
+        let choiceTitles: [(minutes: Int, title: String)] = [
+            (5, snoozeFiveTitle),
+            (10, snoozeTenTitle),
+            (15, snoozeFifteenTitle)
+        ]
+        let choices = choiceTitles.map { choice in
             UNNotificationAction(
-                identifier: "SNOOZE_CHOICE_\(minutes)",
-                title: "Snooze \(minutes) min",
+                identifier: "SNOOZE_CHOICE_\(choice.minutes)",
+                title: choice.title,
                 options: []
             )
         }
@@ -96,6 +104,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             options: []
         )
         UNUserNotificationCenter.current().setNotificationCategories([category])
+        SmartWakeDebugLog.log("SNOOZE CHOICE category registered titles=\(choiceTitles.map { $0.title }.joined(separator: " | "))")
     }
     
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
