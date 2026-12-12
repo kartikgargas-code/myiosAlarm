@@ -420,9 +420,10 @@ struct AlarmEditorView: View {
             Text(title)
                 .foregroundStyle(colors.primaryText)
             Spacer(minLength: 8)
-            Toggle(title, isOn: isOn)
+            Toggle("", isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(ThemedToggleStyle(colors: colors))
+                .accessibilityLabel(title)
         }
     }
     
