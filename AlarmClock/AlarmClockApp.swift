@@ -56,7 +56,7 @@ struct AlarmClockApp: App {
 /// Handles orientation and any notification actions delivered by an earlier build.
 class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     @MainActor private static var clockLandscapeAllowed = false
-    private static let snoozeFiveTitle = "\u{1F7E2} 5 Mins \u{1F634}" // Old title: "🟢 05 Mins 😴"
+    private static let snoozeFiveTitle = "\u{1F7E2} 05 Mins \u{1F634}" // Previous title: "🟢 5 Mins 😴"
     private static let snoozeTenTitle = "\u{1F7E1} 10 Mins \u{1F634}"
     private static let snoozeFifteenTitle = "\u{1F7E0} 15 Mins \u{1F634}"
 
