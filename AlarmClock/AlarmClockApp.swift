@@ -78,6 +78,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         AppDelegate.registerNotificationCategories()
+        HomeQuickActions.register()
         return true
     }
 
@@ -182,8 +183,13 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
 }
 
 final class AlarmQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        HomeQuickActions.register()
+    }
+
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let type = connectionOptions.shortcutItem?.type else { return }
+        SmartWakeDebugLog.log("QUICK ACTION received type=\(type) source=cold")
         Task { @MainActor in
             _ = await HomeQuickActions.perform(type)
         }
@@ -191,6 +197,7 @@ final class AlarmQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
         let type = shortcutItem.type
+        SmartWakeDebugLog.log("QUICK ACTION received type=\(type) source=running")
         Task { @MainActor in
             completionHandler(await HomeQuickActions.perform(type))
         }
@@ -199,6 +206,20 @@ final class AlarmQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
 
 @MainActor
 enum HomeQuickActions {
+    static func register() {
+        UIApplication.shared.shortcutItems = [
+            UIApplicationShortcutItem(type: "skip", localizedTitle: "\u{1F7E0} Skip next alarm",
+                                      localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "forward.end.fill"), userInfo: nil),
+            UIApplicationShortcutItem(type: "plus10", localizedTitle: "\u{1F7E2} +10 mins",
+                                      localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "plus"), userInfo: nil),
+            UIApplicationShortcutItem(type: "minus10", localizedTitle: "\u{1F7E1} -10 mins",
+                                      localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "minus"), userInfo: nil)
+        ]
+        let plistCount = (Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [Any])?.count ?? 0
+        let dynamicCount = UIApplication.shared.shortcutItems?.count ?? 0
+        SmartWakeDebugLog.log("QUICK ACTION registered plistCount=\(plistCount) dynamicCount=\(dynamicCount)")
+    }
+
     private static var coordinatorWaiters: [CheckedContinuation<AlarmCoordinator, Never>] = []
 
     static func coordinatorReady(_ coordinator: AlarmCoordinator) {

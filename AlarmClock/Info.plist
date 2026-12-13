@@ -30,33 +30,6 @@
     </array>
     <key>UILaunchScreen</key>
     <dict/>
-    <key>UIApplicationShortcutItems</key>
-    <array>
-        <dict>
-            <key>UIApplicationShortcutItemType</key>
-            <string>skip</string>
-            <key>UIApplicationShortcutItemTitle</key>
-            <string>🟠 Skip next alarm</string>
-            <key>UIApplicationShortcutItemIconSymbolName</key>
-            <string>forward.end.fill</string>
-        </dict>
-        <dict>
-            <key>UIApplicationShortcutItemType</key>
-            <string>plus10</string>
-            <key>UIApplicationShortcutItemTitle</key>
-            <string>🟢 +10 mins</string>
-            <key>UIApplicationShortcutItemIconSymbolName</key>
-            <string>plus</string>
-        </dict>
-        <dict>
-            <key>UIApplicationShortcutItemType</key>
-            <string>minus10</string>
-            <key>UIApplicationShortcutItemTitle</key>
-            <string>🟡 -10 mins</string>
-            <key>UIApplicationShortcutItemIconSymbolName</key>
-            <string>minus</string>
-        </dict>
-    </array>
     <key>UISupportedInterfaceOrientations</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>
