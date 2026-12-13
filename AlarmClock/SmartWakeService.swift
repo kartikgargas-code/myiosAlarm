@@ -668,6 +668,17 @@ final class SmartWakeService {
         }
     }
 
+    /// Keep the audio session alive while a ringing playlist is paused, even when
+    /// that alarm has no later occurrence for the regular foreground guard.
+    func keepAliveDuringPausedAlarm() async {
+        if !isRunning {
+            await startBackgroundAudio()
+        }
+        if AlarmPlaybackService.shared.isPlaying && isRunning {
+            stopSilentPlayerOnly(reason: "playback resumed while pause loop started")
+        }
+    }
+
     /// Start the silent background audio loop
     private func startBackgroundAudio() async {
         guard let url = silentLoopURL else {

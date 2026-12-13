@@ -669,7 +669,7 @@ final class AlarmPlaybackService: NSObject {
     /// Stop from the notification: playback, and its backup alarm if still scheduled.
     /// Does nothing when another alarm is ringing.
     func stopRingingAlarmFromNotification(alarmID: UUID, occurrenceKey: String) {
-        guard isRinging(alarmID: alarmID) else {
+        guard currentAlarmID == alarmID, player != nil else {
             SmartWakeDebugLog.log("NOTIFY ALARM stop ignored reason=not-ringing alarm=\(alarmID.uuidString.prefix(8)) occurrence=\(occurrenceKey)")
             return
         }
@@ -693,7 +693,7 @@ final class AlarmPlaybackService: NSObject {
             alarmID: alarmID,
             occurrenceKey: occurrenceKey
         )
-        guard isPlaying,
+        guard player != nil,
               currentAlarmID == alarmID,
               currentOccurrence?.occurrenceKey == occurrenceKey else {
             SmartWakeDebugLog.log("SNOOZE CHOICE action=\(minutes) id=\(identifier) result=stale")
@@ -1430,17 +1430,22 @@ final class AlarmPlaybackService: NSObject {
     
     /// Pause playback - PAUSE TRAP: start silent loop, session stays active, app stays alive
     private func pausePlayback() {
-        player?.pause()
+        guard let player else { return }
+        player.pause()
         isPlaying = false
         updateElapsedTime()
+        MPNowPlayingInfoCenter.default().playbackState = .paused
         
         // Stop vibration during pause
         stopVibration()
         
         // PAUSE TRAP: Start silent loop to keep session active and app alive
         // Never deactivate the session on pause
-        SmartWakeDebugLog.log("PAUSE TRAP: starting silent loop to keep session alive")
-        Task { await SmartWakeService.shared.startIfReadyForeground() }
+        Task { @MainActor in
+            await SmartWakeService.shared.keepAliveDuringPausedAlarm()
+            let loop = SmartWakeService.shared.isRunning ? "running" : "dead"
+            SmartWakeDebugLog.log("PLAYBACK paused card=kept loop=\(loop)")
+        }
         
         os_log(.info, log: log, "Playback paused (pause trap: silent loop started)")
     }
@@ -1451,6 +1456,8 @@ final class AlarmPlaybackService: NSObject {
         player.play()
         isPlaying = true
         updateElapsedTime()
+        MPNowPlayingInfoCenter.default().playbackState = .playing
+        SmartWakeDebugLog.log("PLAYBACK resumed position=\(Int(player.currentTime))")
         
         // Resume vibration if enabled
         if currentVibrate {
