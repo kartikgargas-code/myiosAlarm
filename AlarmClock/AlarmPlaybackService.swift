@@ -30,6 +30,9 @@ final class AlarmPlaybackService: NSObject {
     private let fileManager = FileManager.default
 
     private var player: AVAudioPlayer?
+    private var pausedKeepAlivePlayer: AVAudioPlayer?
+    private var pauseDiagnosticTask: Task<Void, Never>?
+    private var pausedSessionObserver: NSObjectProtocol?
     private var currentPlaylistID: UUID?
     private var currentLoudness: AlarmLoudness?
     private var currentAlarmID: UUID? // Snapshot of the alarm ID at takeover start
@@ -1129,8 +1132,12 @@ final class AlarmPlaybackService: NSObject {
         commandCenter.stopCommand.isEnabled = true
         if remoteCommandTargetNames.insert("stop").inserted {
             commandCenter.stopCommand.addTarget { [weak self] _ in
-                SmartWakeDebugLog.log("REMOTE COMMAND: stop (STOP) fired")
-                self?.handleStopCommand()
+                guard let self, self.player != nil else {
+                    SmartWakeDebugLog.log("REMOTE COMMAND: stop result=failed")
+                    return .commandFailed
+                }
+                self.handleStopCommand()
+                SmartWakeDebugLog.log("REMOTE COMMAND: stop result=success")
                 return .success
             }
         }
@@ -1139,24 +1146,41 @@ final class AlarmPlaybackService: NSObject {
         commandCenter.togglePlayPauseCommand.isEnabled = true
         if remoteCommandTargetNames.insert("togglePlayPause").inserted {
             commandCenter.togglePlayPauseCommand.addTarget { [weak self] _ in
-                SmartWakeDebugLog.log("REMOTE COMMAND: togglePlayPause fired")
-                self?.togglePlayPause()
-                return .success
+                guard let self, self.player != nil else {
+                    SmartWakeDebugLog.log("REMOTE COMMAND: togglePlayPause result=failed")
+                    return .commandFailed
+                }
+                let wasPlaying = self.player?.isPlaying == true
+                self.togglePlayPause()
+                let succeeded = (self.player?.isPlaying == true) != wasPlaying
+                SmartWakeDebugLog.log("REMOTE COMMAND: togglePlayPause result=\(succeeded ? "success" : "failed")")
+                return succeeded ? .success : .commandFailed
             }
         }
         
         commandCenter.playCommand.isEnabled = true
         if remoteCommandTargetNames.insert("play").inserted {
             commandCenter.playCommand.addTarget { [weak self] _ in
-                self?.resumePlayback()
-                return .success
+                guard let self, self.player != nil else {
+                    SmartWakeDebugLog.log("REMOTE COMMAND: play result=failed")
+                    return .commandFailed
+                }
+                self.resumePlayback()
+                let succeeded = self.player?.isPlaying == true
+                SmartWakeDebugLog.log("REMOTE COMMAND: play result=\(succeeded ? "success" : "failed")")
+                return succeeded ? .success : .commandFailed
             }
         }
         
         commandCenter.pauseCommand.isEnabled = true
         if remoteCommandTargetNames.insert("pause").inserted {
             commandCenter.pauseCommand.addTarget { [weak self] _ in
-                self?.pausePlayback()
+                guard let self, self.player != nil else {
+                    SmartWakeDebugLog.log("REMOTE COMMAND: pause result=failed")
+                    return .commandFailed
+                }
+                self.pausePlayback()
+                SmartWakeDebugLog.log("REMOTE COMMAND: pause result=success")
                 return .success
             }
         }
@@ -1165,8 +1189,12 @@ final class AlarmPlaybackService: NSObject {
         commandCenter.previousTrackCommand.isEnabled = true
         if remoteCommandTargetNames.insert("previousTrack").inserted {
             commandCenter.previousTrackCommand.addTarget { [weak self] _ in
-                SmartWakeDebugLog.log("REMOTE COMMAND: previousTrack (STOP) fired")
-                self?.handleStopCommand()
+                guard let self, self.player != nil else {
+                    SmartWakeDebugLog.log("REMOTE COMMAND: previousTrack result=failed")
+                    return .commandFailed
+                }
+                self.handleStopCommand()
+                SmartWakeDebugLog.log("REMOTE COMMAND: previousTrack result=success")
                 return .success
             }
         }
@@ -1175,8 +1203,12 @@ final class AlarmPlaybackService: NSObject {
         commandCenter.nextTrackCommand.isEnabled = true
         if remoteCommandTargetNames.insert("nextTrack").inserted {
             commandCenter.nextTrackCommand.addTarget { [weak self] _ in
-                SmartWakeDebugLog.log("REMOTE COMMAND: nextTrack (SNOOZE) fired")
-                self?.handleSnoozeCommand()
+                guard let self, self.player != nil else {
+                    SmartWakeDebugLog.log("REMOTE COMMAND: nextTrack result=failed")
+                    return .commandFailed
+                }
+                self.handleSnoozeCommand()
+                SmartWakeDebugLog.log("REMOTE COMMAND: nextTrack result=success")
                 return .success
             }
         }
@@ -1440,48 +1472,137 @@ final class AlarmPlaybackService: NSObject {
         }
     }
     
-    /// Pause playback - PAUSE TRAP: start silent loop, session stays active, app stays alive
+    /// Pause without giving up the non-mixable session that owns the lock-screen card.
     private func pausePlayback() {
         guard let player else { return }
+        SmartWakeDebugLog.log("PLAYBACK pause branch=dedicated-nonmixable-keepalive")
+        startPausedKeepAlive()
         player.pause()
         isPlaying = false
         updateElapsedTime()
         MPNowPlayingInfoCenter.default().playbackState = .paused
-        
-        // Stop vibration during pause
         stopVibration()
-        
-        // PAUSE TRAP: Start silent loop to keep session active and app alive
-        // Never deactivate the session on pause
-        Task { @MainActor in
-            await SmartWakeService.shared.keepAliveDuringPausedAlarm()
-            let loop = SmartWakeService.shared.isRunning ? "running" : "dead"
-            SmartWakeDebugLog.log("PLAYBACK paused card=kept loop=\(loop)")
-        }
-        
-        os_log(.info, log: log, "Playback paused (pause trap: silent loop started)")
+        schedulePauseDiagnostics()
     }
-    
-    /// Resume playback - stop silent loop and continue playlist
+
+    /// This silence belongs only to Pause; it never configures or starts Smart Wake.
+    private func startPausedKeepAlive() {
+        do {
+            try keepPausedSessionPrimary()
+            if pausedKeepAlivePlayer == nil {
+                // One second of 8 kHz mono 16-bit PCM silence, with a WAV header.
+                var silence = Data([
+                    82, 73, 70, 70, 164, 62, 0, 0, 87, 65, 86, 69,
+                    102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0,
+                    64, 31, 0, 0, 128, 62, 0, 0, 2, 0, 16, 0,
+                    100, 97, 116, 97, 128, 62, 0, 0
+                ])
+                silence.append(Data(count: 16_000))
+                let loop = try AVAudioPlayer(data: silence)
+                loop.numberOfLoops = -1
+                loop.prepareToPlay()
+                pausedKeepAlivePlayer = loop
+            }
+            guard pausedKeepAlivePlayer?.play() == true else {
+                SmartWakeDebugLog.log("PAUSE KEEPALIVE FAILED reason=play-returned-false")
+                return
+            }
+            if pausedSessionObserver == nil {
+                // A later foreground/Smart Wake session change must not make Pause mixable.
+                pausedSessionObserver = NotificationCenter.default.addObserver(
+                    forName: AVAudioSession.routeChangeNotification,
+                    object: AVAudioSession.sharedInstance(), queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.pausedKeepAlivePlayer != nil, !self.isPlaying else { return }
+                        do {
+                            try self.keepPausedSessionPrimary()
+                        } catch {
+                            SmartWakeDebugLog.log("PAUSE KEEPALIVE FAILED reason=session-change error=\(error.localizedDescription)")
+                        }
+                    }
+                }
+            }
+        } catch {
+            SmartWakeDebugLog.log("PAUSE KEEPALIVE FAILED reason=start error=\(error.localizedDescription)")
+        }
+    }
+
+    private func keepPausedSessionPrimary() throws {
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playback || !session.categoryOptions.isEmpty {
+            try session.setCategory(.playback, mode: .default, options: [])
+            SmartWakeDebugLog.log("PAUSE SESSION branch=restore-nonmixable")
+        }
+        try session.setActive(true)
+    }
+
+    private func stopPausedKeepAlive() {
+        pauseDiagnosticTask?.cancel()
+        pauseDiagnosticTask = nil
+        if let observer = pausedSessionObserver {
+            NotificationCenter.default.removeObserver(observer)
+            pausedSessionObserver = nil
+        }
+        pausedKeepAlivePlayer?.stop()
+        pausedKeepAlivePlayer = nil
+    }
+
+    private func schedulePauseDiagnostics() {
+        pauseDiagnosticTask?.cancel()
+        logPauseDiagnostic(seconds: 0)
+        pauseDiagnosticTask = Task { @MainActor [weak self] in
+            for checkpoint in [(seconds: 1, wait: 1), (seconds: 3, wait: 2), (seconds: 15, wait: 12)] {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(checkpoint.wait) * 1_000_000_000)
+                } catch { return }
+                guard let self, !Task.isCancelled, self.player != nil, !self.isPlaying else { return }
+                self.logPauseDiagnostic(seconds: checkpoint.seconds)
+            }
+        }
+    }
+
+    private func logPauseDiagnostic(seconds: Int) {
+        let session = AVAudioSession.sharedInstance()
+        let center = MPNowPlayingInfoCenter.default()
+        let info = center.nowPlayingInfo
+        let commands = MPRemoteCommandCenter.shared()
+        let title = info?[MPMediaItemPropertyTitle] as? String ?? "nil"
+        let rate = (info?[MPNowPlayingInfoPropertyPlaybackRate] as? NSNumber)?.stringValue ?? "nil"
+        let loop = pausedKeepAlivePlayer?.isPlaying == true ? "running" : "dead"
+        let commandStates = "play=\(commands.playCommand.isEnabled ? "on" : "off") " +
+            "pause=\(commands.pauseCommand.isEnabled ? "on" : "off") " +
+            "toggle=\(commands.togglePlayPauseCommand.isEnabled ? "on" : "off") " +
+            "prev=\(commands.previousTrackCommand.isEnabled ? "on" : "off") " +
+            "next=\(commands.nextTrackCommand.isEnabled ? "on" : "off")"
+        SmartWakeDebugLog.log(
+            "PAUSE DIAG t=\(seconds)s sessionCategory=\(session.category.rawValue) " +
+            "options=mixWithOthers:\(session.categoryOptions.contains(.mixWithOthers) ? "yes" : "no") " +
+            "otherAudioPlaying=\(session.isOtherAudioPlaying) playerIsPlaying=\(player?.isPlaying == true) " +
+            "loop=\(loop) playbackState=\(String(describing: center.playbackState)) rate=\(rate) " +
+            "nowPlayingInfo=\(info == nil ? "nil" : "present") title=\(title) cmds(\(commandStates))"
+        )
+    }
+
+    /// Resume the retained player at its paused position before releasing Pause's silence.
     private func resumePlayback() {
-        guard let player = player else { return }
-        player.play()
+        guard let player else { return }
+        guard player.play() else {
+            SmartWakeDebugLog.log("PLAYBACK resume FAILED reason=play-returned-false")
+            return
+        }
         isPlaying = true
+        stopPausedKeepAlive()
         updateElapsedTime()
         MPNowPlayingInfoCenter.default().playbackState = .playing
         SmartWakeDebugLog.log("PLAYBACK resumed position=\(Int(player.currentTime))")
-        
-        // Resume vibration if enabled
         if currentVibrate {
             startVibration()
         }
-        
-        // Stop silent loop since we're playing again
         SmartWakeService.shared.stopSilentPlayerOnly(reason: "playback resumed from pause")
-        
         os_log(.info, log: log, "Playback resumed (silent loop stopped)")
     }
-    
+
     /// Public resume for external callers (e.g., SmartWakeService backup ring guard)
     func resumePlaybackForBackupGuard() {
         resumePlayback()
@@ -1585,6 +1706,7 @@ final class AlarmPlaybackService: NSObject {
             isArmedForOccurrence.remove(armingKey)
         }
         
+        stopPausedKeepAlive()
         player?.stop()
         player = nil
         
