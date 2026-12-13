@@ -524,6 +524,7 @@ final class AlarmPlaybackService: NSObject {
         content.body = ""
         content.sound = nil
         content.interruptionLevel = .active
+        content.relevanceScore = 1.0
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
             if let error = error {
@@ -613,8 +614,8 @@ final class AlarmPlaybackService: NSObject {
     }
 
     /// Post the hold-to-choose snooze notice once per alarm occurrence, at the same
-    /// point the lock-screen controls are published. Silent: `.passive` never plays a
-    /// sound or lights the screen, and the three choices run without unlocking.
+    /// point the lock-screen controls are published. The banner is silent, and
+    /// the three choices run without unlocking.
     /// Without notification permission it is skipped.
     private func postSnoozeChoiceNotificationIfNeeded() {
         guard let alarm = currentAlarm, let occurrence = currentOccurrence else { return }
@@ -643,7 +644,8 @@ final class AlarmPlaybackService: NSObject {
         content.body = body
         content.sound = nil
         content.categoryIdentifier = AlarmNotificationIDs.snoozeChoiceCategory
-        content.interruptionLevel = .passive
+        content.interruptionLevel = .active
+        content.relevanceScore = 1.0
         content.userInfo = [
             "alarmID": alarm.id.uuidString,
             "occurrenceKey": occurrence.occurrenceKey

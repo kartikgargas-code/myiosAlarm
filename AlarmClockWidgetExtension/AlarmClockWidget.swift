@@ -1173,6 +1173,7 @@ private func postActionConfirmation(action: String, text: String) async {
     content.body = ""
     content.sound = nil
     content.interruptionLevel = .active
+    content.relevanceScore = 1.0
 
     let request = UNNotificationRequest(
         identifier: identifier,
