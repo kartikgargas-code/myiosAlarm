@@ -81,6 +81,14 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         return true
     }
 
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        if connectingSceneSession.role == .windowApplication {
+            configuration.delegateClass = AlarmQuickActionSceneDelegate.self
+        }
+        return configuration
+    }
+
     /// The hold-to-choose snooze notice carries three snooze choices. They run in the
     /// background without unlocking and without opening the app. No custom dismiss
     /// action, so swiping the notice away is inert.
@@ -105,6 +113,15 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         )
         UNUserNotificationCenter.current().setNotificationCategories([category])
         SmartWakeDebugLog.log("SNOOZE CHOICE category registered titles=\(choiceTitles.map { $0.title }.joined(separator: " | "))")
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let identifier = notification.request.identifier
+        if identifier == "confirm-skip" || identifier == "confirm-plus10" || identifier == "confirm-minus10" {
+            completionHandler([.banner])
+        } else {
+            completionHandler([])
+        }
     }
     
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
@@ -161,6 +178,76 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             occurrenceKey: occurrenceKey,
             minutes: savedMinutes
         )
+    }
+}
+
+final class AlarmQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let type = connectionOptions.shortcutItem?.type else { return }
+        Task { @MainActor in
+            _ = await HomeQuickActions.perform(type)
+        }
+    }
+
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        let type = shortcutItem.type
+        Task { @MainActor in
+            completionHandler(await HomeQuickActions.perform(type))
+        }
+    }
+}
+
+@MainActor
+enum HomeQuickActions {
+    private static var coordinatorWaiters: [CheckedContinuation<AlarmCoordinator, Never>] = []
+
+    static func coordinatorReady(_ coordinator: AlarmCoordinator) {
+        let waiters = coordinatorWaiters
+        coordinatorWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume(returning: coordinator)
+        }
+    }
+
+    private static func readyCoordinator() async -> AlarmCoordinator {
+        if let coordinator = AlarmCoordinator.sharedInstance { return coordinator }
+        return await withCheckedContinuation { continuation in
+            coordinatorWaiters.append(continuation)
+        }
+    }
+
+    static func perform(_ type: String) async -> Bool {
+        guard type == "skip" || type == "plus10" || type == "minus10" else { return false }
+        let coordinator = await readyCoordinator()
+        let pendingSnooze = coordinator.nextAlarmSnapshot.flatMap { snapshot -> UUID? in
+            guard type == "skip", snapshot.isSnooze == true,
+                  snapshot.nextOccurrenceDate > Date(),
+                  AlarmPlaybackService.shared.hasPendingSnooze(for: snapshot.alarmID) else { return nil }
+            return snapshot.alarmID
+        }
+        let nextRegular = coordinator.nextOccurrence.flatMap { occurrence -> UUID? in
+            occurrence.effectiveDate > Date() ? occurrence.alarmID : nil
+        }
+        guard let alarmID = pendingSnooze ?? nextRegular else {
+            SmartWakeDebugLog.log("QUICK ACTION type=\(type) result=no-alarm")
+            return true
+        }
+
+        let confirmation: String
+        switch type {
+        case "skip":
+            await coordinator.skipNext(id: alarmID)
+            confirmation = "Next alarm skipped"
+        case "plus10":
+            await coordinator.adjustNext(id: alarmID, minutes: 10)
+            confirmation = "Alarm moved +10 min"
+        default:
+            await coordinator.adjustNext(id: alarmID, minutes: -10)
+            confirmation = "Alarm moved -10 min"
+        }
+        AlarmPlaybackService.shared.postQuickActionConfirmation(action: type, text: confirmation)
+        SmartWakeDebugLog.log("QUICK ACTION type=\(type) result=ok")
+        return true
     }
 }
 

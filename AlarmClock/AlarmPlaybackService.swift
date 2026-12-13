@@ -517,7 +517,7 @@ final class AlarmPlaybackService: NSObject {
 
     /// One silent confirmation banner per successful action. A fixed identifier per
     /// action type means a repeat replaces the previous banner instead of stacking.
-    private func postActionConfirmation(action: String, text: String) {
+    private func postActionConfirmation(action: String, text: String, removeAfterFiveSeconds: Bool = false) {
         let identifier = "confirm-\(action)"
         let content = UNMutableNotificationContent()
         content.title = text
@@ -530,6 +530,11 @@ final class AlarmPlaybackService: NSObject {
                 SmartWakeDebugLog.log("CONFIRM FAILED action=\(action) id=\(identifier) error=\(error.localizedDescription)")
             } else {
                 SmartWakeDebugLog.log("CONFIRM POSTED action=\(action) id=\(identifier)")
+                if removeAfterFiveSeconds {
+                    Task { @MainActor in
+                        self.scheduleControlCenterConfirmationRemoval(action: action)
+                    }
+                }
             }
         }
 
@@ -538,6 +543,11 @@ final class AlarmPlaybackService: NSObject {
         if identifier == Self.snoozeConfirmationID {
             scheduleSnoozeConfirmationRemoval()
         }
+    }
+
+    func postQuickActionConfirmation(action: String, text: String) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["confirm-\(action)"])
+        postActionConfirmation(action: action, text: text, removeAfterFiveSeconds: true)
     }
 
     /// Remove the delivered snooze confirmation 60 s after it is posted. A newer
