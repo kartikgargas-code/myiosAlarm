@@ -755,10 +755,12 @@ struct PlaylistEditorView: View {
         }
     }
 
-    private func addImportedFiles(_ urls: [URL]) async {
+    @discardableResult
+    private func addImportedFiles(_ urls: [URL]) async -> Int {
         var added: [UUID] = []
         var reusedCount = 0
         var newImportedCount = 0
+        var skippedCount = 0
         for url in urls {
             do {
                 let sound: ImportedSound
@@ -771,10 +773,15 @@ struct PlaylistEditorView: View {
                 }
                 added.append(sound.id)
             } catch {
+                skippedCount += 1
+                SmartWakeDebugLog.log("ADD SONGS failed file=\(url.lastPathComponent): \(error.localizedDescription)")
                 importError = error.localizedDescription
             }
         }
-        guard !added.isEmpty else { return }
+        guard !added.isEmpty else {
+            SmartWakeDebugLog.log("ADD SONGS reused=\(reusedCount) newImported=\(newImportedCount)")
+            return skippedCount
+        }
         let currentPlaylist = SoundLibrary.shared.playlists.first(where: { $0.id == playlist.id })
         var updatedSoundIDs = currentPlaylist?.soundIDs ?? []
         var updatedSelected = currentPlaylist?.selectedSoundIDs ?? []
@@ -792,6 +799,7 @@ struct PlaylistEditorView: View {
         SmartWakeDebugLog.log("ADD SONGS reused=\(reusedCount) newImported=\(newImportedCount)")
         SmartWakeDebugLog.log("PLAYLIST EDIT tracks added count=\(added.count) total=\(updatedSoundIDs.count)")
         await coordinator.synchronize()
+        return skippedCount
     }
 
     /// Import every audio file in the picked folder as LINKED sounds and add
@@ -801,16 +809,15 @@ struct PlaylistEditorView: View {
         let didStartAccess = folderURL.startAccessingSecurityScopedResource()
         defer { if didStartAccess { folderURL.stopAccessingSecurityScopedResource() } }
 
-        let audioURLs = (try? FileManager.default.contentsOfDirectory(
-            at: folderURL,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ))?.filter {
-            SoundLibrary.supportedAudioExtensions.contains($0.pathExtension.lowercased())
-                && !$0.lastPathComponent.hasPrefix("playlist_")
-        } ?? []
-
-        await addImportedFiles(audioURLs)
+        importError = nil
+        let scan = SoundLibrary.scanAudioFolder(folderURL)
+        let skipped = await addImportedFiles(scan.urls)
+        scan.log(root: folderURL, additionalSkipped: skipped)
+        if scan.urls.isEmpty || skipped == scan.urls.count {
+            let message = scan.emptyMessage(additionalSkipped: skipped)
+            SmartWakeDebugLog.log("IMPORT FOLDER failed: \(message)")
+            importError = SoundLibraryError.folderImportFailed(message).localizedDescription
+        }
     }
     
     private func handlePickedFromLibrary(_ result: Result<[URL], Error>) {

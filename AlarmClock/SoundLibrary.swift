@@ -603,6 +603,78 @@ final class SoundLibrary {
         return sound
     }
 
+    struct FolderAudioScan {
+        var urls: [URL] = []
+        var maxDepth = 0
+        var subfolders = 0
+        var audioFound = 0
+        var skipped = 0
+
+        func emptyMessage(additionalSkipped: Int = 0) -> String {
+            "Looked in the chosen folder and \(subfolders) subfolders, found \(audioFound) audio files. Skipped \(skipped + additionalSkipped) unreadable or unsupported items. No songs could be added. Check that the files are downloaded and readable."
+        }
+
+        func log(root: URL, additionalSkipped: Int = 0) {
+            SmartWakeDebugLog.log("IMPORT FOLDER scan root=\(root.lastPathComponent) depth=\(maxDepth) subfolders=\(subfolders) audioFound=\(audioFound) skipped=\(skipped + additionalSkipped)")
+        }
+    }
+
+    /// The caller holds the chosen folder's security scope through scanning AND bookmarking.
+    static func scanAudioFolder(_ root: URL) -> FolderAudioScan {
+        var scan = FolderAudioScan()
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+
+        func visit(_ directory: URL, depth: Int) {
+            let children: [URL]
+            do {
+                children = try FileManager.default.contentsOfDirectory(
+                    at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+            } catch {
+                scan.skipped += 1
+                SmartWakeDebugLog.log("IMPORT FOLDER failed reading folder=\(directory.lastPathComponent): \(error.localizedDescription)")
+                return
+            }
+            for url in children {
+                do {
+                    let values = try url.resourceValues(forKeys: keys)
+                    // Do not follow links out of the chosen tree or into a directory cycle.
+                    guard values.isSymbolicLink != true else { scan.skipped += 1; continue }
+                    if values.isDirectory == true {
+                        scan.subfolders += 1
+                        scan.maxDepth = max(scan.maxDepth, depth + 1)
+                        visit(url, depth: depth + 1)
+                        continue
+                    }
+                    guard values.isRegularFile == true,
+                          supportedAudioExtensions.contains(url.pathExtension.lowercased()),
+                          !url.lastPathComponent.hasPrefix("playlist_") else {
+                        scan.skipped += 1
+                        continue
+                    }
+                    scan.audioFound += 1
+                    // A bookmark alone can succeed even when the file cannot be opened.
+                    let handle = try FileHandle(forReadingFrom: url)
+                    try handle.close()
+                    scan.urls.append(url)
+                } catch {
+                    scan.skipped += 1
+                    SmartWakeDebugLog.log("IMPORT FOLDER failed reading item=\(url.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+        }
+        visit(root, depth: 0)
+        let rootDepth = root.standardizedFileURL.pathComponents.count
+        scan.urls.sort { left, right in
+            let leftFolder = left.standardizedFileURL.deletingLastPathComponent().pathComponents.dropFirst(rootDepth).joined(separator: "/")
+            let rightFolder = right.standardizedFileURL.deletingLastPathComponent().pathComponents.dropFirst(rootDepth).joined(separator: "/")
+            let folderOrder = leftFolder.localizedStandardCompare(rightFolder)
+            if folderOrder != .orderedSame { return folderOrder == .orderedAscending }
+            let fileOrder = left.lastPathComponent.localizedStandardCompare(right.lastPathComponent)
+            return fileOrder == .orderedSame ? left.path < right.path : fileOrder == .orderedAscending
+        }
+        return scan
+    }
+
     func importFolder(from sourceURL: URL) async throws -> Playlist {
         // Start accessing the security-scoped resource
         let didStartAccess = sourceURL.startAccessingSecurityScopedResource()
@@ -612,22 +684,11 @@ final class SoundLibrary {
         var linkedRecordsToAdd: [LinkedSoundRecord] = []
         var importedSoundInfos: [(id: UUID, name: String, fileName: String, duration: TimeInterval?)] = []
         var errors: [String] = []
+        let scan = Self.scanAudioFolder(sourceURL)
+        defer { scan.log(root: sourceURL, additionalSkipped: errors.count) }
 
         do {
-            let fileManager = FileManager.default
-            
-            let fileURLs = try fileManager.contentsOfDirectory(
-                at: sourceURL,
-                includingPropertiesForKeys: [.creationDateKey, .fileSizeKey],
-                options: [.skipsHiddenFiles]
-            )
-
-            let audioFiles = fileURLs.filter {
-                Self.supportedAudioExtensions.contains($0.pathExtension.lowercased())
-                    && !$0.lastPathComponent.hasPrefix("playlist_")
-            }
-
-            for sourceFileURL in audioFiles {
+            for sourceFileURL in scan.urls {
                 do {
                     let displayName = sourceFileURL.deletingPathExtension().lastPathComponent
                     let fileName = sourceFileURL.lastPathComponent
@@ -684,7 +745,9 @@ final class SoundLibrary {
         }
 
         guard !importedSoundInfos.isEmpty else {
-            throw SoundLibraryError.folderImportFailed("No playable audio files found in this folder.")
+            let message = scan.emptyMessage(additionalSkipped: errors.count)
+            SmartWakeDebugLog.log("IMPORT FOLDER failed: \(message)")
+            throw SoundLibraryError.folderImportFailed(message)
         }
 
         // Update @MainActor state
@@ -738,7 +801,7 @@ final class SoundLibrary {
         }
 
         if !errors.isEmpty {
-            print("Folder import completed with \(errors.count) errors: \(errors.joined(separator: "; "))")
+            SmartWakeDebugLog.log("IMPORT FOLDER failed items=\(errors.count): \(errors.joined(separator: "; "))")
         }
 
         // Return the playlist (we need to fetch it)

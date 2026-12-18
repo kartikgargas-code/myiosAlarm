@@ -1479,7 +1479,7 @@ private func makeCreatorSheet() -> some View {
             // Automatic cleanup after folder import
             coordinator.pruneStitchCacheNow()
         } catch {
-            importError = "Folder import failed: \(error.localizedDescription)"
+            importError = error.localizedDescription
         }
     }
 }
